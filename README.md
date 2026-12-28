@@ -21,7 +21,7 @@ Stop exporting CSVs or handing your Google and Meta OAuth tokens to paid third-p
 | **Network Exposure** | **Zero open ports** via Stdio (or loopback `127.0.0.1` only) | Cloud-hosted internet endpoints |
 | **Safety** | **Strictly read-only analytics** — zero publish/edit/delete endpoints | Often includes write/publish/ad-spend scopes |
 | **Multi-Channel Silos** | Cryptographically isolated `--profile` vaults per brand/client project | Shared account workspace |
-| **Standalone Instagram** | Supports **Instagram Direct Login** (no Facebook Page required) *or* linked FB+IG | Usually requires linked Facebook Business Page |
+| **Flexible Meta Setup (FB & IG)** | Supports **Meta Combined (Facebook Page + Linked Instagram in 1 click)**, **Standalone Facebook Page**, or **Standalone Instagram** (no FB Page required) | Usually requires Instagram to be linked to a Facebook Business Page |
 | **Zero-Setup Preview** | Built-in **`DEMO_MODE=true`** with realistic YT/IG/FB data | Requires account signup & billing setup |
 
 ---
