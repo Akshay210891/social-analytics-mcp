@@ -114,9 +114,14 @@ def create_onboard_router(settings: Settings, vault: EncryptedVault) -> APIRoute
             else f'<span class="btn disabled">Instagram Direct not configured — set INSTAGRAM_APP_ID &amp; INSTAGRAM_APP_SECRET in .env</span>'
         )
         meta_btn = (
-            '<a class="btn primary" href="/onboard/connect/meta">Connect Facebook Page</a>'
+            '<a class="btn primary" href="/onboard/connect/meta">Connect Facebook Page (Standalone)</a>'
             if settings.meta_configured
             else f'<span class="btn disabled">Facebook Page OAuth not configured — set META_APP_ID &amp; META_APP_SECRET in .env</span>'
+        )
+        meta_with_ig_btn = (
+            '<a class="btn primary" href="/onboard/connect/meta?include_ig=true">Connect Facebook Page + Linked Instagram</a>'
+            if settings.meta_configured
+            else ""
         )
 
         page = f"""<!doctype html>
@@ -184,6 +189,7 @@ def create_onboard_router(settings: Settings, vault: EncryptedVault) -> APIRoute
       {google_btn}
       {ig_direct_btn}
       {meta_btn}
+      {meta_with_ig_btn}
     </div>
     <p style="font-size:0.82rem;">
       Google Redirect URI: <code>{html.escape(settings.google_redirect_uri)}</code><br/>
@@ -314,10 +320,14 @@ def create_onboard_router(settings: Settings, vault: EncryptedVault) -> APIRoute
             return RedirectResponse(url=f"/onboard?error={quote(str(exc))}", status_code=302)
 
     @router.get("/onboard/connect/meta")
-    async def connect_meta() -> RedirectResponse:
+    async def connect_meta(include_ig: bool = Query(False)) -> RedirectResponse:
         state = vault.create_upstream_state(provider="meta")
         try:
-            url = build_meta_authorize_url(settings, state=state)
+            url = build_meta_authorize_url(
+                settings,
+                state=state,
+                include_linked_instagram=include_ig,
+            )
         except UpstreamOAuthError as exc:
             return RedirectResponse(url=f"/onboard?error={quote(str(exc))}", status_code=302)
         return RedirectResponse(url=url, status_code=302)

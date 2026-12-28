@@ -382,3 +382,16 @@ async def test_youtube_comments_uses_uploads_playlist_video_ids(test_settings: S
     assert res["comments"][0]["text"] == "Great breakdown!"
 
 
+def test_meta_oauth_scope_modes(test_settings: Settings) -> None:
+    from social_mcp.upstream.meta_oauth import build_meta_authorize_url
+
+    fb_only = build_meta_authorize_url(test_settings, state="s1", include_linked_instagram=False)
+    fb_plus_ig = build_meta_authorize_url(test_settings, state="s2", include_linked_instagram=True)
+
+    assert "pages_show_list" in fb_only
+    assert "instagram_basic" not in fb_only
+    assert "instagram_basic" in fb_plus_ig
+    assert "instagram_manage_insights" in fb_plus_ig
+
+
+

@@ -71,8 +71,7 @@ flowchart LR
 2. [Connect to Your AI Agent (Antigravity, Claude Desktop, Claude Code, Cursor)](#2-connect-to-your-ai-agent)
 3. [Connect Your Real Accounts (Step-by-Step OAuth Setup)](#3-connect-your-real-accounts-step-by-step)
    - [YouTube (Google Cloud Console — Free)](#a-youtube-google-cloud-console--free-no-app-verification-needed)
-   - [Instagram Standalone (No Facebook Page Required)](#b-instagram-standalone--direct-login-no-facebook-page-required)
-   - [Facebook Page (Standalone)](#c-facebook-page-standalone)
+   - [Instagram & Facebook (Linked 1-Click, Standalone IG, or Standalone FB)](#b-instagram--facebook--pick-the-path-matching-your-setup)
 4. [Multi-Brand / Multi-Account Silos (`--profile`)](#4-multi-brand--multi-account-silos---profile)
 5. [Built-in AI Growth Strategist Skill (`channel-insights`)](#5-built-in-ai-growth-strategist-skill-channel-insights)
 6. [MCP Tools & Prompts Reference](#6-mcp-tools--prompts-reference)
@@ -195,40 +194,28 @@ You only set up your Google Cloud / Meta Developer app **once** — the same `.e
 
 ---
 
-### B. Instagram Standalone — Direct Login (No Facebook Page Required)
+### B. Instagram & Facebook — Pick the Path Matching Your Setup
 
-Works for any **Instagram Creator or Business** account — **even if it is NOT linked to a Facebook Page** (via Meta's *Instagram API with Instagram Login* on `graph.instagram.com`):
-
-1. Switch your Instagram account to **Creator** or **Business** in the Instagram app (**Settings → Account type and tools**, free).
-2. Go to [developers.facebook.com](https://developers.facebook.com/) → **My Apps → Create App → Content management → Manage messaging & content on Instagram**.
-3. Under **Instagram API → Permissions and features**, click **`+ Add`** on:
-   - `instagram_business_basic`
-   - `instagram_business_manage_insights`
-4. Open **Instagram API → API setup with Unified login** (attach a free Meta Business Portfolio if prompted):
-   - Add Redirect URI: `https://localhost:8765/onboard/callback/instagram`
-   - Copy **Instagram App ID** and **Instagram App Secret** into `.env`:
-     ```env
-     INSTAGRAM_APP_ID=your-instagram-app-id
-     INSTAGRAM_APP_SECRET=your-instagram-app-secret
-     ```
-5. Under **App roles → Roles → Instagram Testers**, add your Instagram username and accept the invite inside the Instagram app (**Settings → Website permissions → Apps and websites → Tester invites**).
-6. Run onboarding with built-in local HTTPS:
-   ```bash
-   social-mcp serve --profile default --host localhost --https
-   ```
-   Open **https://localhost:8765/onboard** (click *Advanced → Proceed* once for the local self-signed cert), click **Connect Instagram Directly**, and press **`Ctrl + C`** once Active.
+| Your Setup | Which Button to Click on `/onboard` | Credentials Needed in `.env` |
+| :--- | :--- | :--- |
+| **Instagram IS linked to a Facebook Page** *(simplest — connects both in 1 click!)* | **Connect Facebook Page + Linked Instagram** | `META_APP_ID`, `META_APP_SECRET` |
+| **Instagram is NOT linked to a Facebook Page** | **Connect Instagram Directly (No FB Page Needed)** | `INSTAGRAM_APP_ID`, `INSTAGRAM_APP_SECRET` |
+| **Facebook Page only (standalone)** | **Connect Facebook Page (Standalone)** | `META_APP_ID`, `META_APP_SECRET` |
 
 ---
 
-### C. Facebook Page (Standalone)
+#### Path 1: Facebook Page + Linked Instagram (Combined 1-Click Flow)
 
-1. In your Meta Developer App, add the **Manage everything on your Page** use case (and **Facebook Login for Business**).
-2. Under **Manage Pages → Permissions and features**, ensure these read-only permissions are added:
-   - `pages_show_list`
-   - `pages_read_engagement`
-   - `read_insights`
+Use this if your Instagram Creator/Business account is already linked to your Facebook Page (**Instagram app → Edit profile → Page**):
+
+1. Go to [developers.facebook.com](https://developers.facebook.com/) → **My Apps → Create App → Content management** → check **both**:
+   - **Manage everything on your Page**
+   - **Manage messaging & content on Instagram**
+2. Under **Permissions and features**, click **`+ Add`** on these strictly read-only permissions:
+   - `pages_show_list` *(already added)*, `pages_read_engagement`, `read_insights`
+   - `instagram_basic`, `instagram_manage_insights`
 3. Under **App settings → Basic**:
-   - Add **`localhost`** to **App Domains** (and `https://localhost:8765/` as Site URL if Website platform is present).
+   - Add **`localhost`** to **App Domains** (and `https://localhost:8765/` under Website → Site URL if present).
    - Copy **App ID** and **App Secret** into `.env`:
      ```env
      META_APP_ID=your-meta-app-id
@@ -242,7 +229,37 @@ Works for any **Instagram Creator or Business** account — **even if it is NOT 
    ```bash
    social-mcp serve --profile default --host localhost --https
    ```
-   Open **https://localhost:8765/onboard**, click **Connect Facebook Page**, select your Page, confirm it shows **Active**, and press **`Ctrl + C`**.
+   Open **https://localhost:8765/onboard** (click *Advanced → Proceed* once for the local self-signed cert), click **Connect Facebook Page + Linked Instagram**, select your Page & Instagram account, confirm **both** appear as **Active**, then press **`Ctrl + C`**.
+
+---
+
+#### Path 2: Facebook Page Only (Standalone, No Instagram Linked)
+
+Follow the exact same steps as **Path 1**, except you only need `pages_show_list`, `pages_read_engagement`, and `read_insights` (skip `instagram_basic` / `instagram_manage_insights`), and click **Connect Facebook Page (Standalone)** on **https://localhost:8765/onboard**.
+
+---
+
+#### Path 3: Instagram Standalone — Direct Login (No Facebook Page Required)
+
+Works for any **Instagram Creator or Business** account **without** linking it to a Facebook Page (via Meta's *Instagram API with Instagram Login* on `graph.instagram.com`):
+
+1. Switch your Instagram account to **Creator** or **Business** in the Instagram app (**Settings → Account type and tools**, free).
+2. In your Meta Developer App (with **Manage messaging & content on Instagram** added), go to **Instagram API → Permissions and features** and click **`+ Add`** on:
+   - `instagram_business_basic`
+   - `instagram_business_manage_insights`
+3. Open **Instagram API → API setup with Unified login** (attach a free Meta Business Portfolio if prompted):
+   - Add Redirect URI: `https://localhost:8765/onboard/callback/instagram`
+   - Copy **Instagram App ID** and **Instagram App Secret** into `.env`:
+     ```env
+     INSTAGRAM_APP_ID=your-instagram-app-id
+     INSTAGRAM_APP_SECRET=your-instagram-app-secret
+     ```
+4. Under **App roles → Roles → Instagram Testers**, add your Instagram username and accept the invite inside the Instagram app (**Settings → Website permissions → Apps and websites → Tester invites**).
+5. Run onboarding with built-in local HTTPS:
+   ```bash
+   social-mcp serve --profile default --host localhost --https
+   ```
+   Open **https://localhost:8765/onboard**, click **Connect Instagram Directly**, confirm it shows **Active**, then press **`Ctrl + C`**.
 
 ---
 
