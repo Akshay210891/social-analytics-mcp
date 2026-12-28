@@ -1,0 +1,65 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "social-analytics-mcp"
+version = "0.1.0"
+description = "Free, open-source, self-hosted MCP server connecting Claude, Antigravity, and Cursor to YouTube, Instagram, and Facebook analytics locally (read-only, encrypted OAuth vault)."
+readme = "README.md"
+license = {text = "MIT"}
+requires-python = ">=3.9"
+keywords = [
+    "mcp",
+    "model-context-protocol",
+    "claude",
+    "antigravity",
+    "cursor",
+    "youtube-analytics",
+    "instagram-insights",
+    "facebook-insights",
+    "social-media-analytics",
+    "ai-agent",
+    "self-hosted",
+    "oauth2",
+]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.9",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+]
+dependencies = [
+    "fastapi>=0.111.0,<1.0.0",
+    "uvicorn>=0.30.0,<1.0.0",
+    "httpx>=0.27.0,<1.0.0",
+    "cryptography>=42.0.0",
+    "pydantic>=2.7.0,<3.0.0",
+    "python-dotenv>=1.0.0",
+    "python-multipart>=0.0.9",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0.0",
+    "pytest-asyncio>=0.23.0",
+    "respx>=0.21.0",
+]
+
+[project.urls]
+Homepage = "https://github.com/Akshay210891/social-analytics-mcp"
+Repository = "https://github.com/Akshay210891/social-analytics-mcp"
+Issues = "https://github.com/Akshay210891/social-analytics-mcp/issues"
+
+[project.scripts]
+social-mcp = "social_mcp.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
