@@ -14,7 +14,7 @@ Stop exporting CSVs or handing your Google and Meta OAuth tokens to paid third-p
 
 ## Why Use Social Analytics MCP?
 
-| Feature | **Social Analytics MCP (This Repo)** | Hosted SaaS MCP Connectors (e.g., Windsor.ai) |
+| Feature | **Social Analytics MCP (This Repo)** | Hosted Cloud SaaS MCP Connectors |
 | :--- | :--- | :--- |
 | **Price** | **100% Free & Open Source (MIT)** — unlimited channels & accounts | Free tier limits; paid monthly plans for multiple accounts |
 | **Where OAuth Tokens Live** | **100% local on your machine** (`vault.db`, Fernet AES encrypted, `chmod 600`) | Stored in third-party cloud vaults |

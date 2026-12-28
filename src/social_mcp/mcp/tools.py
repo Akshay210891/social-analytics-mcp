@@ -201,7 +201,7 @@ TOOL_DEFINITIONS: List[Dict[str, Any]] = [
     {
         "name": "get_data",
         "description": (
-            "Windsor.ai-style flexible analytics query for ad-hoc metrics and dimensions on a specific platform "
+            "Flexible universal analytics query for ad-hoc metrics and dimensions on a specific platform "
             "(youtube, instagram, or facebook). Use for custom slices not covered by the specialized tools."
         ),
         "inputSchema": {

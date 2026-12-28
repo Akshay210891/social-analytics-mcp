@@ -23,7 +23,7 @@ SUPPORTED_PLATFORMS = ("youtube", "instagram", "facebook")
 
 class AnalyticsRouter:
     """
-    Runtime execution engine (equivalent to Windsor's query router):
+    Runtime query execution engine:
     1. Identifies the user's stored upstream account(s) in EncryptedVault.
     2. Silently refreshes expired Google/Meta/Instagram OAuth tokens before calling upstream APIs.
     3. Falls back to realistic demo data when DEMO_MODE=true and no real accounts are linked yet.
@@ -387,7 +387,7 @@ class AnalyticsRouter:
         sort: Optional[str] = None,
         limit: int = 50,
     ) -> Dict[str, Any]:
-        """Windsor.ai-style flexible query interface across YouTube, Instagram, and Facebook."""
+        """Flexible universal query interface across YouTube, Instagram, and Facebook."""
         p = platform.strip().lower()
         if p not in SUPPORTED_PLATFORMS:
             raise ValueError(f"get_data requires a single platform: {', '.join(SUPPORTED_PLATFORMS)}")
