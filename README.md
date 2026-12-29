@@ -248,18 +248,21 @@ Works for any **Instagram Creator or Business** account **without** linking it t
    - `instagram_business_basic`
    - `instagram_business_manage_insights`
 3. Open **Instagram API → API setup with Unified login** (attach a free Meta Business Portfolio if prompted):
-   - Add Redirect URI: `https://localhost:8765/onboard/callback/instagram`
+   - Add Redirect URI *(Meta requires a domain with a TLD — `localtest.me` resolves strictly to `127.0.0.1` on your own machine with zero external traffic!)*:
+     ```
+     https://localtest.me:8765/onboard/callback/instagram
+     ```
    - Copy **Instagram App ID** and **Instagram App Secret** into `.env`:
      ```env
      INSTAGRAM_APP_ID=your-instagram-app-id
      INSTAGRAM_APP_SECRET=your-instagram-app-secret
      ```
 4. Under **App roles → Roles → Instagram Testers**, add your Instagram username and accept the invite inside the Instagram app (**Settings → Website permissions → Apps and websites → Tester invites**).
-5. Run onboarding with built-in local HTTPS:
+5. Run onboarding with built-in local HTTPS (`--callback-host localtest.me`):
    ```bash
-   social-mcp serve --profile default --host localhost --https
+   social-mcp serve --profile default --https --callback-host localtest.me
    ```
-   Open **https://localhost:8765/onboard**, click **Connect Instagram Directly**, confirm it shows **Active**, then press **`Ctrl + C`**.
+   Open **https://localtest.me:8765/onboard** (click *Advanced → Proceed* once for the local self-signed cert), click **Connect Instagram Directly**, confirm it shows **Active**, then press **`Ctrl + C`**.
 
 ---
 

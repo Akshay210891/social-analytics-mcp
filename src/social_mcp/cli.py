@@ -12,7 +12,7 @@ import shutil
 import sys
 from dataclasses import replace
 from pathlib import Path
-from typing import Any, Dict, List, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 import uvicorn
 from cryptography import x509
@@ -27,20 +27,26 @@ from social_mcp.mcp.stdio import run_stdio_server
 from social_mcp.storage.vault import EncryptedVault
 
 
-def ensure_local_tls_cert(root_data_dir: Path) -> Tuple[Path, Path]:
+def ensure_local_tls_cert(root_data_dir: Path, extra_dns_names: Optional[List[str]] = None) -> Tuple[Path, Path]:
     """
-    Generate a local self-signed TLS certificate for 127.0.0.1 and localhost (valid 2 years)
-    so Meta/Instagram HTTPS OAuth callbacks work 100% locally without third-party tunnels.
+    Generate a local self-signed TLS certificate for 127.0.0.1, localhost, localtest.me, and lvh.me
+    so Meta/Instagram HTTPS OAuth callbacks (which require a TLD) work 100% locally without tunnels.
     """
     cert_path = root_data_dir / ".local-cert.pem"
     key_path = root_data_dir / ".local-key.pem"
-    if cert_path.is_file() and key_path.is_file():
+    if cert_path.is_file() and key_path.is_file() and not extra_dns_names:
         return cert_path, key_path
 
     root_data_dir.mkdir(parents=True, exist_ok=True)
     private_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
     subject = issuer = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "localhost")])
     now = datetime.datetime.now(datetime.timezone.utc)
+    dns_names = ["localhost", "localtest.me", "lvh.me"]
+    for name in extra_dns_names or []:
+        if name not in dns_names:
+            dns_names.append(name)
+    san_entries: List[Any] = [x509.DNSName(n) for n in dns_names]
+    san_entries.append(x509.IPAddress(ipaddress.IPv4Address("127.0.0.1")))
     cert = (
         x509.CertificateBuilder()
         .subject_name(subject)
@@ -49,15 +55,7 @@ def ensure_local_tls_cert(root_data_dir: Path) -> Tuple[Path, Path]:
         .serial_number(x509.random_serial_number())
         .not_valid_before(now - datetime.timedelta(minutes=5))
         .not_valid_after(now + datetime.timedelta(days=730))
-        .add_extension(
-            x509.SubjectAlternativeName(
-                [
-                    x509.DNSName("localhost"),
-                    x509.IPAddress(ipaddress.IPv4Address("127.0.0.1")),
-                ]
-            ),
-            critical=False,
-        )
+        .add_extension(x509.SubjectAlternativeName(san_entries), critical=False)
         .sign(private_key, hashes.SHA256())
     )
 
@@ -123,7 +121,12 @@ def main(argv=None) -> int:
     p_serve.add_argument(
         "--https",
         action="store_true",
-        help="Serve over local HTTPS (auto-generated self-signed cert for 127.0.0.1/localhost) for Meta OAuth callbacks.",
+        help="Serve over local HTTPS (auto-generated self-signed cert for 127.0.0.1/localhost/localtest.me) for Meta OAuth callbacks.",
+    )
+    p_serve.add_argument(
+        "--callback-host",
+        default=None,
+        help="Hostname used in OAuth redirect URLs while still binding strictly to 127.0.0.1 (e.g. 'localtest.me' for Instagram Direct Login).",
     )
     p_serve.add_argument(
         "--allow-non-local",
@@ -339,12 +342,14 @@ def main(argv=None) -> int:
             return 2
 
         scheme = "https" if args.https else "http"
-        effective_base_url = f"{scheme}://{host}:{port}"
+        public_host = (args.callback_host or host).strip()
+        effective_base_url = f"{scheme}://{public_host}:{port}"
         serve_settings = replace(settings, host=host, port=port, base_url=effective_base_url)
 
         uvicorn_kwargs: Dict[str, Any] = {"host": host, "port": port, "log_level": "info"}
         if args.https:
-            cert_path, key_path = ensure_local_tls_cert(serve_settings.root_data_dir)
+            extra_dns = [public_host] if public_host not in {"127.0.0.1", "localhost", "::1"} else None
+            cert_path, key_path = ensure_local_tls_cert(serve_settings.root_data_dir, extra_dns_names=extra_dns)
             uvicorn_kwargs["ssl_certfile"] = str(cert_path)
             uvicorn_kwargs["ssl_keyfile"] = str(key_path)
 
