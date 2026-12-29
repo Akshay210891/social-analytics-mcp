@@ -252,7 +252,9 @@ Works for any **Instagram Creator or Business** account **without** linking it t
      ```
      https://localtest.me:8765/onboard/callback/instagram
      ```
-   - Under **Configurations** (or **Facebook Login for Business → Configurations** in the left sidebar), create a Unified Login configuration and copy its **Configuration ID** (`META_IG_CONFIG_ID`).
+   - Click **Create new configuration → Create from template**, then open **Facebook Login for Business (💼) → Configurations** in the left sidebar:
+     - Copy the numeric **Configuration ID** (`META_IG_CONFIG_ID`).
+     - Click **Edit** on that configuration and make sure **`instagram_manage_insights`** is checked alongside **`instagram_basic`** *(Meta's default template omits `instagram_manage_insights`, which is required for `views`, `reach`, `saves`, and `shares`)* → **Save**.
 4. In the far-left sidebar, click **App settings (⚙️) → Basic** and copy your **App ID** and **App secret** into `.env` alongside your Configuration ID:
    ```env
    META_APP_ID=your-meta-app-id
