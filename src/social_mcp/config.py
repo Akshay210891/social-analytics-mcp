@@ -53,7 +53,8 @@ class Settings:
     meta_app_secret: Optional[str]
     meta_graph_api_version: str
 
-    # Hop 1: Optional credentials (Instagram Direct Login & public YouTube Data API key)
+    # Hop 1: Optional credentials (Meta Unified Login config_id, legacy Instagram Direct, & YouTube API key)
+    meta_ig_config_id: Optional[str] = None
     instagram_app_id: Optional[str] = None
     instagram_app_secret: Optional[str] = None
     youtube_api_key: Optional[str] = None
@@ -65,6 +66,10 @@ class Settings:
     @property
     def meta_configured(self) -> bool:
         return bool(self.meta_app_id and self.meta_app_secret)
+
+    @property
+    def instagram_unified_configured(self) -> bool:
+        return bool(self.meta_configured and self.meta_ig_config_id)
 
     @property
     def instagram_configured(self) -> bool:
@@ -191,6 +196,7 @@ def load_settings(
         meta_app_id=os.getenv("META_APP_ID") or None,
         meta_app_secret=os.getenv("META_APP_SECRET") or None,
         meta_graph_api_version=os.getenv("META_GRAPH_API_VERSION", "v21.0").strip() or "v21.0",
+        meta_ig_config_id=os.getenv("META_IG_CONFIG_ID") or None,
         instagram_app_id=os.getenv("INSTAGRAM_APP_ID") or None,
         instagram_app_secret=os.getenv("INSTAGRAM_APP_SECRET") or None,
     )

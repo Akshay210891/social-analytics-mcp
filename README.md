@@ -239,30 +239,32 @@ Follow the exact same steps as **Path 1**, except you only need `pages_show_list
 
 ---
 
-#### Path 3: Instagram Standalone — Direct Login (No Facebook Page Required)
+#### Path 3: Instagram Standalone — Meta Unified Login (No Facebook Page Required)
 
-Works for any **Instagram Creator or Business** account **without** linking it to a Facebook Page (via Meta's *Instagram API with Instagram Login* on `graph.instagram.com`):
+Works for any **Instagram Creator or Business** account **without** linking it to a Facebook Page (via Meta's *Instagram API with Unified login*):
 
 1. Switch your Instagram account to **Creator** or **Business** in the Instagram app (**Settings → Account type and tools**, free).
-2. In your Meta Developer App (with **Manage messaging & content on Instagram** added), go to **Instagram API → Permissions and features** and click **`+ Add`** on:
-   - `instagram_business_basic`
-   - `instagram_business_manage_insights`
+2. In your Meta Developer App (with **Manage messaging & content on Instagram** added), open **Use cases → Customize → Instagram API → Permissions and features** and click **`+ Add`** on:
+   - `instagram_basic` *(or `instagram_business_basic`)*
+   - `instagram_manage_insights` *(or `instagram_business_manage_insights`)*
 3. Open **Instagram API → API setup with Unified login** (attach a free Meta Business Portfolio if prompted):
-   - Add Redirect URI *(Meta requires a domain with a TLD — `localtest.me` resolves strictly to `127.0.0.1` on your own machine with zero external traffic!)*:
+   - Register your **Redirect URL** *(Meta requires a domain with a TLD — `localtest.me` resolves strictly to `127.0.0.1` on your own machine with zero external traffic!)*:
      ```
      https://localtest.me:8765/onboard/callback/instagram
      ```
-   - Copy **Instagram App ID** and **Instagram App Secret** into `.env`:
-     ```env
-     INSTAGRAM_APP_ID=your-instagram-app-id
-     INSTAGRAM_APP_SECRET=your-instagram-app-secret
-     ```
-4. Under **App roles → Roles → Instagram Testers**, add your Instagram username and accept the invite inside the Instagram app (**Settings → Website permissions → Apps and websites → Tester invites**).
-5. Run onboarding with built-in local HTTPS (`--callback-host localtest.me`):
+   - Under **Configurations** (or **Facebook Login for Business → Configurations** in the left sidebar), create a Unified Login configuration and copy its **Configuration ID** (`META_IG_CONFIG_ID`).
+4. In the far-left sidebar, click **App settings (⚙️) → Basic** and copy your **App ID** and **App secret** into `.env` alongside your Configuration ID:
+   ```env
+   META_APP_ID=your-meta-app-id
+   META_APP_SECRET=your-meta-app-secret
+   META_IG_CONFIG_ID=your-unified-login-configuration-id
+   ```
+5. Under **App roles → Roles**, add your Instagram account(s) as **Instagram Testers** and accept the invite inside the Instagram app (**Settings → Website permissions → Apps and websites → Tester invites**).
+6. Run onboarding with built-in local HTTPS (`--callback-host localtest.me`):
    ```bash
    social-mcp serve --profile default --https --callback-host localtest.me
    ```
-   Open **https://localtest.me:8765/onboard** (click *Advanced → Proceed* once for the local self-signed cert), click **Connect Instagram Directly**, confirm it shows **Active**, then press **`Ctrl + C`**.
+   Open **https://localtest.me:8765/onboard** (click *Advanced → Proceed* once for the local self-signed cert), click **Connect Instagram (Meta Unified Login)**, confirm it shows **Active**, then press **`Ctrl + C`**.
 
 ---
 

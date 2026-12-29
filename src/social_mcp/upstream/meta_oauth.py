@@ -227,3 +227,158 @@ async def discover_meta_accounts(
     finally:
         if owns_client:
             await http.aclose()
+
+
+def build_meta_unified_instagram_url(settings: Settings, state: str) -> str:
+    """
+    Build Meta's Instagram API with Unified Login authorization URL (uses Meta App ID + config_id).
+    Allows connecting Instagram Professional accounts directly without requiring a linked Facebook Page.
+    """
+    if not settings.instagram_unified_configured:
+        raise UpstreamOAuthError(
+            "META_APP_ID, META_APP_SECRET, and META_IG_CONFIG_ID must be set in .env for Instagram Unified Login."
+        )
+    params = {
+        "client_id": settings.meta_app_id,
+        "config_id": settings.meta_ig_config_id,
+        "redirect_uri": settings.instagram_redirect_uri,
+        "response_type": "code",
+        "override_default_response_type": "true",
+        "prompt": "login",
+        "state": state,
+    }
+    return f"https://www.facebook.com/{settings.meta_graph_api_version}/dialog/oauth?{urlencode(params)}"
+
+
+async def exchange_meta_unified_instagram_code(
+    settings: Settings,
+    code: str,
+    client: Optional[httpx.AsyncClient] = None,
+) -> Dict[str, Any]:
+    """
+    Exchange a Meta Unified Login authorization code for a Business Integration System User Access Token
+    (or long-lived user token) via graph.facebook.com.
+    """
+    if not settings.instagram_unified_configured:
+        raise UpstreamOAuthError("Meta Instagram Unified Login credentials are not configured.")
+
+    clean_code = code.split("#", 1)[0].strip()
+    base = _graph_base(settings)
+    owns_client = client is None
+    http = client or httpx.AsyncClient(timeout=20.0)
+    try:
+        resp = await http.get(
+            f"{base}/oauth/access_token",
+            params={
+                "client_id": settings.meta_app_id,
+                "client_secret": settings.meta_app_secret,
+                "redirect_uri": settings.instagram_redirect_uri,
+                "code": clean_code,
+            },
+        )
+        if resp.status_code >= 400:
+            raise UpstreamOAuthError(
+                f"Meta Unified Login token exchange failed ({resp.status_code}): {resp.text}"
+            )
+        data = resp.json()
+        access_token = data["access_token"]
+        expires_in = data.get("expires_in")
+
+        # System User Access Tokens (SUAT) returned by Unified Login typically have no expires_in.
+        # If a short-lived user token was returned instead, upgrade it to a 60-day long-lived token.
+        expires_at: Optional[int] = None
+        if isinstance(expires_in, (int, float)) and expires_in > 0:
+            if expires_in < 7 * 86400:
+                long_resp = await http.get(
+                    f"{base}/oauth/access_token",
+                    params={
+                        "grant_type": "fb_exchange_token",
+                        "client_id": settings.meta_app_id,
+                        "client_secret": settings.meta_app_secret,
+                        "fb_exchange_token": access_token,
+                    },
+                )
+                if long_resp.status_code < 400:
+                    long_data = long_resp.json()
+                    access_token = long_data.get("access_token", access_token)
+                    expires_in = long_data.get("expires_in", expires_in)
+            expires_at = int(time.time()) + int(expires_in)
+
+        return {
+            "access_token": access_token,
+            "expires_at": expires_at,
+            "scopes": ["instagram_basic", "instagram_manage_insights"],
+        }
+    finally:
+        if owns_client:
+            await http.aclose()
+
+
+async def discover_unified_instagram_accounts(
+    settings: Settings,
+    access_token: str,
+    expires_at: Optional[int],
+    client: Optional[httpx.AsyncClient] = None,
+) -> List[Dict[str, Any]]:
+    """
+    Discover Instagram Professional accounts shared via Meta Unified Login.
+    Queries `me/assigned_instagram_accounts` first, then falls back to `me/accounts` if needed.
+    """
+    base = _graph_base(settings)
+    owns_client = client is None
+    http = client or httpx.AsyncClient(timeout=20.0)
+    try:
+        discovered: List[Dict[str, Any]] = []
+        seen_ids: set = set()
+
+        resp = await http.get(
+            f"{base}/me/assigned_instagram_accounts",
+            params={
+                "fields": "id,username,name,followers_count,follows_count,media_count",
+                "access_token": access_token,
+            },
+        )
+        if resp.status_code < 400:
+            for ig in resp.json().get("data", []):
+                ig_id = str(ig.get("id") or "")
+                if not ig_id or ig_id in seen_ids:
+                    continue
+                seen_ids.add(ig_id)
+                username = ig.get("username") or ig_id
+                discovered.append(
+                    {
+                        "platform": "instagram",
+                        "external_id": ig_id,
+                        "handle": f"@{username}" if not username.startswith("@") else username,
+                        "display_name": ig.get("name") or f"@{username}",
+                        "access_token": access_token,
+                        "refresh_token": access_token,
+                        "expires_at": expires_at,
+                        "scopes": ["instagram_basic", "instagram_manage_insights"],
+                        "metadata": {
+                            "auth_provider": "meta_unified_login",
+                            "followers_count": int(ig.get("followers_count", 0)),
+                            "media_count": int(ig.get("media_count", 0)),
+                        },
+                    }
+                )
+
+        if not discovered:
+            # Fallback for linked Page-backed IG accounts authorized through the same dialog
+            fallback_accounts = await discover_meta_accounts(
+                settings,
+                user_access_token=access_token,
+                user_expires_at=expires_at,
+                client=http,
+            )
+            discovered = [a for a in fallback_accounts if a.get("platform") == "instagram"]
+
+        if not discovered:
+            raise UpstreamOAuthError(
+                "Unified Login succeeded, but no Instagram accounts were returned. "
+                "Make sure you selected your Instagram Professional account during login."
+            )
+        return discovered
+    finally:
+        if owns_client:
+            await http.aclose()

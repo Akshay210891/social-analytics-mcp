@@ -24,8 +24,11 @@ from social_mcp.upstream.instagram_oauth import (
 )
 from social_mcp.upstream.meta_oauth import (
     build_meta_authorize_url,
+    build_meta_unified_instagram_url,
     discover_meta_accounts,
+    discover_unified_instagram_accounts,
     exchange_meta_code,
+    exchange_meta_unified_instagram_code,
 )
 
 
@@ -108,11 +111,12 @@ def create_onboard_router(settings: Settings, vault: EncryptedVault) -> APIRoute
             if settings.google_configured
             else f'<span class="btn disabled">YouTube OAuth not configured — set GOOGLE_CLIENT_ID &amp; GOOGLE_CLIENT_SECRET in .env</span>'
         )
-        ig_direct_btn = (
-            '<a class="btn primary" href="/onboard/connect/instagram">Connect Instagram Directly (No FB Page Needed)</a>'
-            if settings.instagram_configured
-            else f'<span class="btn disabled">Instagram Direct not configured — set INSTAGRAM_APP_ID &amp; INSTAGRAM_APP_SECRET in .env</span>'
-        )
+        if settings.instagram_unified_configured:
+            ig_direct_btn = '<a class="btn primary" href="/onboard/connect/instagram">Connect Instagram (Meta Unified Login — No FB Page Needed)</a>'
+        elif settings.instagram_configured:
+            ig_direct_btn = '<a class="btn primary" href="/onboard/connect/instagram">Connect Instagram Directly (No FB Page Needed)</a>'
+        else:
+            ig_direct_btn = '<span class="btn disabled">Instagram Standalone not configured — set META_APP_ID, META_APP_SECRET &amp; META_IG_CONFIG_ID in .env</span>'
         meta_btn = (
             '<a class="btn primary" href="/onboard/connect/meta">Connect Facebook Page (Standalone)</a>'
             if settings.meta_configured
@@ -272,7 +276,10 @@ def create_onboard_router(settings: Settings, vault: EncryptedVault) -> APIRoute
     async def connect_instagram() -> RedirectResponse:
         state = vault.create_upstream_state(provider="instagram")
         try:
-            url = build_instagram_authorize_url(settings, state=state)
+            if settings.instagram_unified_configured:
+                url = build_meta_unified_instagram_url(settings, state=state)
+            else:
+                url = build_instagram_authorize_url(settings, state=state)
         except UpstreamOAuthError as exc:
             return RedirectResponse(url=f"/onboard?error={quote(str(exc))}", status_code=302)
         return RedirectResponse(url=url, status_code=302)
@@ -295,6 +302,30 @@ def create_onboard_router(settings: Settings, vault: EncryptedVault) -> APIRoute
             return RedirectResponse(url="/onboard?error=Invalid+or+expired+OAuth+state", status_code=302)
 
         try:
+            if settings.instagram_unified_configured:
+                tokens = await exchange_meta_unified_instagram_code(settings, code=code)
+                ig_accounts = await discover_unified_instagram_accounts(
+                    settings,
+                    access_token=tokens["access_token"],
+                    expires_at=tokens.get("expires_at"),
+                )
+                for acc in ig_accounts:
+                    vault.upsert_upstream_account(
+                        platform=acc["platform"],
+                        external_id=acc["external_id"],
+                        handle=acc["handle"],
+                        display_name=acc["display_name"],
+                        access_token=acc["access_token"],
+                        refresh_token=acc.get("refresh_token"),
+                        expires_at=acc.get("expires_at"),
+                        scopes=acc.get("scopes"),
+                        metadata=acc.get("metadata"),
+                        user_id=user_id,
+                    )
+                handles = ", ".join(a["handle"] for a in ig_accounts)
+                msg = f"Connected Instagram account(s) {handles} via Meta Unified Login (read-only)."
+                return RedirectResponse(url=f"/onboard?notice={quote(msg)}", status_code=302)
+
             tokens = await exchange_instagram_code(settings, code=code)
             acc = await discover_instagram_profile(
                 settings,

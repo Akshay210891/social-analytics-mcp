@@ -396,4 +396,90 @@ def test_meta_oauth_scope_modes(test_settings: Settings) -> None:
     assert "instagram_manage_insights" in fb_plus_ig
 
 
+@pytest.mark.asyncio
+async def test_meta_unified_instagram_login(test_settings: Settings, vault: EncryptedVault) -> None:
+    from social_mcp.upstream.meta_oauth import (
+        build_meta_unified_instagram_url,
+        discover_unified_instagram_accounts,
+        exchange_meta_unified_instagram_code,
+    )
+
+    unified_settings = Settings(
+        **{
+            **test_settings.__dict__,
+            "base_url": "https://localtest.me:8765",
+            "meta_ig_config_id": "123456789012345",
+        }
+    )
+
+    auth_url = build_meta_unified_instagram_url(unified_settings, state="st-unified")
+    assert "config_id=123456789012345" in auth_url
+    assert "prompt=login" in auth_url
+    assert "localtest.me%3A8765%2Fonboard%2Fcallback%2Finstagram" in auth_url
+
+    with respx.mock(assert_all_called=True) as mock:
+        mock.get("https://graph.facebook.com/v21.0/oauth/access_token").mock(
+            return_value=httpx.Response(200, json={"access_token": "suat-unified-token"})
+        )
+        mock.get("https://graph.facebook.com/v21.0/me/assigned_instagram_accounts").mock(
+            return_value=httpx.Response(
+                200,
+                json={
+                    "data": [
+                        {
+                            "id": "17841488888",
+                            "username": "yugdrop_ig",
+                            "name": "YugDrop",
+                            "followers_count": 4200,
+                            "media_count": 35,
+                        }
+                    ]
+                },
+            )
+        )
+        mock.get("https://graph.facebook.com/v21.0/17841488888").mock(
+            return_value=httpx.Response(
+                200,
+                json={
+                    "id": "17841488888",
+                    "username": "yugdrop_ig",
+                    "name": "YugDrop",
+                    "followers_count": 4200,
+                    "follows_count": 100,
+                    "media_count": 35,
+                },
+            )
+        )
+        ig_ins = mock.get("https://graph.facebook.com/v21.0/17841488888/insights")
+        ig_ins.side_effect = [
+            httpx.Response(200, json={"data": [{"name": "reach", "total_value": {"value": 12000}}]}),
+            httpx.Response(200, json={"data": [{"name": "reach", "total_value": {"value": 10000}}]}),
+        ]
+
+        async with httpx.AsyncClient() as http:
+            tokens = await exchange_meta_unified_instagram_code(
+                unified_settings,
+                code="unified-code-123#_",
+                client=http,
+            )
+            assert tokens["expires_at"] is None
+            accounts = await discover_unified_instagram_accounts(
+                unified_settings,
+                access_token=tokens["access_token"],
+                expires_at=tokens["expires_at"],
+                client=http,
+            )
+            assert len(accounts) == 1
+            assert accounts[0]["handle"] == "@yugdrop_ig"
+            assert accounts[0]["metadata"]["auth_provider"] == "meta_unified_login"
+            vault.upsert_upstream_account(**accounts[0])
+
+            router = AnalyticsRouter(settings=unified_settings, vault=vault, http_client=http)
+            ov = await router.get_channel_overview(user_id=EncryptedVault.DEFAULT_USER_ID, platform="instagram")
+
+    assert ov["channels"][0]["period_metrics"]["reach"] == 12000
+    assert ov["channels"][0]["deltas_vs_previous_period_pct"]["reach"] == 20.0
+
+
+
 
