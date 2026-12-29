@@ -53,7 +53,10 @@ class FacebookConnector:
             {"fields": "id,name,username,fan_count,followers_count"},
         )
 
-        metrics = "page_impressions_unique,page_post_engagements,page_views_total,page_video_views,page_daily_follows_unique"
+        metrics = (
+            "page_total_media_view_unique,page_media_view,"
+            "page_post_engagements,page_views_total,page_video_views,page_daily_follows_unique"
+        )
         curr_raw = await self._get(
             f"{account.external_id}/insights",
             account.access_token,
@@ -78,7 +81,8 @@ class FacebookConnector:
         curr = self._sum_insight_values(curr_raw)
         prev = self._sum_insight_values(prev_raw)
 
-        reach = int(curr.get("page_impressions_unique", 0))
+        reach = int(curr.get("page_total_media_view_unique", 0))
+        media_views = int(curr.get("page_media_view", 0))
         engagements = int(curr.get("page_post_engagements", 0))
         video_views = int(curr.get("page_video_views", 0))
 
@@ -94,14 +98,16 @@ class FacebookConnector:
             },
             "period_metrics": {
                 "reach": reach,
+                "media_views": media_views,
                 "post_engagements": engagements,
-                "engagement_rate_pct": safe_rate(engagements, reach),
+                "engagement_rate_pct": safe_rate(engagements, reach or media_views),
                 "page_views": int(curr.get("page_views_total", 0)),
                 "video_views": video_views,
                 "new_follows": int(curr.get("page_daily_follows_unique", 0)),
             },
             "deltas_vs_previous_period_pct": {
-                "reach": pct_change(reach, prev.get("page_impressions_unique", 0)),
+                "reach": pct_change(reach, prev.get("page_total_media_view_unique", 0)),
+                "media_views": pct_change(media_views, prev.get("page_media_view", 0)),
                 "post_engagements": pct_change(engagements, prev.get("page_post_engagements", 0)),
                 "video_views": pct_change(video_views, prev.get("page_video_views", 0)),
             },
@@ -132,13 +138,14 @@ class FacebookConnector:
                 ins_resp = await self._get(
                     f"{pid}/insights",
                     account.access_token,
-                    {"metric": "post_impressions_unique,post_clicks,post_reactions_by_type_total"},
+                    {"metric": "post_total_media_view_unique,post_media_view,post_clicks,post_reactions_by_type_total"},
                 )
                 ins = self._sum_insight_values(ins_resp)
             except ConnectorError:
                 ins = {}
 
-            reach = int(ins.get("post_impressions_unique", 0))
+            reach = int(ins.get("post_total_media_view_unique", 0))
+            views = int(ins.get("post_media_view", reach))
             clicks = int(ins.get("post_clicks", 0))
             reactions = int(p.get("reactions", {}).get("summary", {}).get("total_count", 0))
             comments = int(p.get("comments", {}).get("summary", {}).get("total_count", 0))
@@ -158,14 +165,14 @@ class FacebookConnector:
                     "permalink": p.get("permalink_url"),
                     "metrics": {
                         "reach": reach,
-                        "views": reach,
+                        "views": views,
                         "reactions": reactions,
                         "comments": comments,
                         "shares": shares,
                         "clicks": clicks,
                         "total_engagements": engagements,
-                        "engagement_rate_pct": safe_rate(engagements, reach),
-                        "share_rate_pct": safe_rate(shares, reach),
+                        "engagement_rate_pct": safe_rate(engagements, reach or views),
+                        "share_rate_pct": safe_rate(shares, reach or views),
                     },
                 }
             )
@@ -180,7 +187,7 @@ class FacebookConnector:
             resp = await self._get(
                 f"{account.external_id}/insights",
                 account.access_token,
-                {"metric": "page_fans_country,page_fans_city", "period": "lifetime"},
+                {"metric": "page_follows_country,page_follows_city", "period": "lifetime"},
             )
             data = resp.get("data", [])
         except ConnectorError as exc:
@@ -202,7 +209,7 @@ class FacebookConnector:
             f"{account.external_id}/insights",
             account.access_token,
             {
-                "metric": "page_impressions_unique,page_post_engagements,page_video_views",
+                "metric": "page_total_media_view_unique,page_media_view,page_post_engagements,page_video_views",
                 "period": "day",
                 "since": date_range.since_unix,
                 "until": date_range.until_unix,

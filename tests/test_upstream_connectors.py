@@ -186,7 +186,8 @@ async def test_meta_discovery_and_instagram_facebook_overview(test_settings: Set
                 200,
                 json={
                     "data": [
-                        {"name": "page_impressions_unique", "values": [{"value": 15000}, {"value": 15000}]},
+                        {"name": "page_total_media_view_unique", "values": [{"value": 15000}, {"value": 15000}]},
+                        {"name": "page_media_view", "values": [{"value": 20000}, {"value": 22000}]},
                         {"name": "page_post_engagements", "values": [{"value": 1200}, {"value": 900}]},
                         {"name": "page_video_views", "values": [{"value": 8000}]},
                     ]
@@ -196,7 +197,8 @@ async def test_meta_discovery_and_instagram_facebook_overview(test_settings: Set
                 200,
                 json={
                     "data": [
-                        {"name": "page_impressions_unique", "values": [{"value": 25000}]},
+                        {"name": "page_total_media_view_unique", "values": [{"value": 25000}]},
+                        {"name": "page_media_view", "values": [{"value": 35000}]},
                         {"name": "page_post_engagements", "values": [{"value": 1750}]},
                         {"name": "page_video_views", "values": [{"value": 7000}]},
                     ]
