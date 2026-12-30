@@ -47,13 +47,13 @@ flowchart LR
     Server["social-analytics-mcp\nLocal-Only (Stdio or 127.0.0.1)"]
     Vault[("Encrypted Local Vault\nSQLite + Fernet AES\n(chmod 600 per silo)")]
     YT["YouTube Data API v3 &\nYouTube Analytics API v2"]
-    IG["Instagram Graph API\n(Direct Login — no FB needed)"]
+    IG["Instagram Graph API\n(Meta Unified Login — no FB Page needed)"]
     FB["Meta Graph API\n(Facebook Page Insights)"]
 
     Agent -- "Hop 2: MCP Protocol\nStdio (0 ports) / OAuth 2.0 PKCE+DCR / Bearer Key" --> Server
     Server <--> Vault
     Server -- "Hop 1: OAuth 2.0\nAuto-Refreshed Tokens" --> YT
-    Server -- "Hop 1: OAuth 2.0\n60-Day Auto-Refresh" --> IG
+    Server -- "Hop 1: OAuth 2.0\nNever-Expiring SUAT Token" --> IG
     Server -- "Hop 1: OAuth 2.0\nLong-Lived Page Tokens" --> FB
 ```
 
@@ -163,128 +163,160 @@ social-mcp serve
 
 ## 3. Connect Your Real Accounts (Step-by-Step)
 
-You only set up your Google Cloud / Meta Developer app **once** — the same `.env` works across unlimited channels and silos.
+You only set up your Google Cloud and Meta Developer app **once** — the **same single `.env`** works across unlimited YouTube channels, Facebook Pages, Instagram accounts, and `--profile` silos (even when each channel uses a different Gmail, Facebook, or Instagram email!).
+
+> **Tip — Opening `.env` quickly from Terminal:**
+> - **macOS:** `open -e .env` *(opens in TextEdit)*
+> - **Linux / WSL:** `nano .env` or `code .env`
+> - **Windows PowerShell:** `notepad .env`
+
+### Quick-Reference Portal URLs (Bookmark While Setting Up)
+
+| Portal / Page | Direct URL | What You Use It For |
+| :--- | :--- | :--- |
+| **Google Cloud API Library** | https://console.cloud.google.com/apis/library | Enable **YouTube Data API v3** & **YouTube Analytics API** |
+| **Google OAuth Test Users** | https://console.cloud.google.com/auth/audience | Add Gmail addresses for every YouTube channel you own |
+| **Google OAuth Clients** | https://console.cloud.google.com/auth/clients | Create/copy `GOOGLE_CLIENT_ID` & `GOOGLE_CLIENT_SECRET` |
+| **Meta Developer Apps** | https://developers.facebook.com/apps/ | Create app, copy `META_APP_ID`, `META_APP_SECRET`, `META_IG_CONFIG_ID` |
+| **Instagram Tester Invites** | https://www.instagram.com/accounts/manage_access/ | Click **Tester Invites → Accept** for each Instagram account |
+| **Meta Business Portfolio Info** | https://business.facebook.com/settings/info | Fix or confirm your Business Portfolio email if needed |
+| **Meta Account Quality** | https://www.facebook.com/accountquality | Check if a personal Facebook account has ad/business restrictions |
+
+---
 
 ### A. YouTube (Google Cloud Console — Free, No App Verification Needed)
 
-1. Go to [Google Cloud Console](https://console.cloud.google.com/) and create a project (e.g., `Local-YT-Analytics`).
-2. Enable two APIs under **APIs & Services → Library**:
+1. Open [Google Cloud Console](https://console.cloud.google.com/) and create a project (e.g., `Local-YT-Analytics`).
+   - *Your Google Cloud login email does **not** need to match your YouTube channel email — you'll add your YouTube Gmail(s) as Test Users in step 3.*
+2. Open the [API Library](https://console.cloud.google.com/apis/library) and enable two APIs:
    - **YouTube Data API v3**
    - **YouTube Analytics API**
-3. Configure **Google Auth Platform** (or **OAuth consent screen**):
-   - Choose **External**, fill in App Name & email, and keep status in **Testing** *(do not click Publish — Testing mode works permanently for up to 100 test users with zero Google review!)*.
-   - Under **Audience → Test users**, click **+ Add users** and add the Gmail address(es) that own/manage your YouTube channel(s).
-4. Create credentials under **Clients → Create Client** (Web application):
-   - Add **Authorized redirect URI**:
+3. Open [Google Auth Platform → Audience](https://console.cloud.google.com/auth/audience) *(or **OAuth consent screen**)*:
+   - Choose **External**, enter any App Name & email, and keep Publishing Status in **Testing** *(do **not** click Publish — Testing mode works permanently for up to 100 test users with zero Google review!)*.
+   - Under **Test users**, click **`+ Add users`** and add the Gmail address(es) that own or manage your YouTube channel(s).
+4. Open [Google Auth Platform → Clients](https://console.cloud.google.com/auth/clients) → **`Create Client`** → choose **Web application**:
+   - Under **Authorized redirect URIs**, click **`+ Add URI`** and enter:
      ```
      http://127.0.0.1:8765/onboard/callback/google
      ```
-   - Copy **Client ID** and **Client Secret** into `.env`:
+   - Click **Create**, then copy **Client ID** and **Client Secret** into `.env`:
      ```env
      GOOGLE_CLIENT_ID=your-client-id.apps.googleusercontent.com
      GOOGLE_CLIENT_SECRET=your-client-secret
      SOCIAL_MCP_DEMO_MODE=false
      ```
-   - *(Optional)* To read public YouTube comments without `youtube.force-ssl`, you can also create a plain Google Cloud **API Key** restricted to YouTube Data API v3 and set `YOUTUBE_API_KEY=...` in `.env`.
+   - *(Optional)* To also read public YouTube comments using a key fallback, you can create a plain Google Cloud **API Key** restricted to YouTube Data API v3 and set `YOUTUBE_API_KEY=...` in `.env`.
 5. Run the 60-second onboarding UI:
    ```bash
    social-mcp serve --profile default
    ```
-   Open **http://127.0.0.1:8765/onboard**, click **Connect YouTube (Google OAuth)**, pick your YouTube channel / Brand Account, confirm it shows **Active**, then press **`Ctrl + C`**.
+   Open **http://127.0.0.1:8765/onboard**, click **Connect YouTube (Google OAuth)**, pick your YouTube channel / Brand Account, confirm it appears in the table, then press **`Ctrl + C`**.
+   - *(Note: Google access tokens expire after 1 hour, so seeing **`Will auto-refresh`** later in the table is 100% normal — our server refreshes them silently in the background.)*
 
 ---
 
 ### B. Instagram & Facebook — Pick the Path Matching Your Setup
 
+One single Meta Developer App (e.g., named **`Local Creator Insights`**) can handle **both** Facebook Pages and Instagram accounts across all your channels.
+
+> **Important Meta Naming Rule:** When creating your Meta App, do **not** include Meta trademarks like `Instagram`, `Insta`, `Facebook`, `FB`, `Face`, `Book`, or `Gram` in the app name — Meta blocks them. Use a neutral name like **`Local Creator Insights`** or **`Creator Analytics MCP`**.
+
 | Your Setup | Which Button to Click on `/onboard` | Credentials Needed in `.env` |
 | :--- | :--- | :--- |
-| **Instagram IS linked to a Facebook Page** *(simplest — connects both in 1 click!)* | **Connect Facebook Page + Linked Instagram** | `META_APP_ID`, `META_APP_SECRET` |
-| **Instagram is NOT linked to a Facebook Page** | **Connect Instagram Directly (No FB Page Needed)** | `INSTAGRAM_APP_ID`, `INSTAGRAM_APP_SECRET` |
+| **Instagram is NOT linked to a Facebook Page** *(recommended — works for any IG Creator/Business account!)* | **Connect Instagram (Meta Unified Login — No FB Page Needed)** | `META_APP_ID`, `META_APP_SECRET`, `META_IG_CONFIG_ID` |
+| **Instagram IS linked to a Facebook Page** *(connects FB + IG in 1 click)* | **Connect Facebook Page + Linked Instagram** | `META_APP_ID`, `META_APP_SECRET` |
 | **Facebook Page only (standalone)** | **Connect Facebook Page (Standalone)** | `META_APP_ID`, `META_APP_SECRET` |
 
 ---
 
-#### Path 1: Facebook Page + Linked Instagram (Combined 1-Click Flow)
+#### Path 1: Instagram Standalone — Meta Unified Login (No Facebook Page Required)
 
-Use this if your Instagram Creator/Business account is already linked to your Facebook Page (**Instagram app → Edit profile → Page**):
+Works for **any Instagram Creator or Business account** even if it uses a totally separate email and is **not** linked to a Facebook Page (via Meta's current *Instagram API with Unified login*, which issues a **never-expiring** System User Access Token!):
 
-1. Go to [developers.facebook.com](https://developers.facebook.com/) → **My Apps → Create App → Content management** → check **both**:
-   - **Manage everything on your Page**
-   - **Manage messaging & content on Instagram**
-2. Under **Permissions and features**, click **`+ Add`** on these strictly read-only permissions:
-   - `pages_show_list` *(already added)*, `pages_read_engagement`, `read_insights`
-   - `instagram_basic`, `instagram_manage_insights`
-3. Under **App settings → Basic**:
-   - Add **`localhost`** to **App Domains** (and `https://localhost:8765/` under Website → Site URL if present).
-   - Copy **App ID** and **App Secret** into `.env`:
+1. Make sure your Instagram account is a **Creator** or **Business** account in the Instagram app (**Settings → Account type and tools**, free).
+2. Open [Meta Developer Apps](https://developers.facebook.com/apps/) → **`Create App`**:
+   - Enter a neutral App Name (e.g., **`Local Creator Insights`** — no "Instagram"/"FB" words).
+   - Under **Use cases**, click **Content management** and check **`Manage messaging & content on Instagram`** *(and optionally also check **`Manage everything on your Page`** if you want this same app to pull Facebook Page Insights too!)*.
+   - Click **Next** → attach or create a free **Business portfolio** → **Go to dashboard**. *(Leave the app **Unpublished** — Development/Unpublished mode works permanently for your own Tester accounts with zero Meta App Review!)*
+3. Add Instagram permissions:
+   - Click **Use cases → Customize** on **`Manage messaging & content on Instagram`** → **Permissions and features**.
+   - Click **`+ Add`** on **`instagram_basic`** and **`instagram_manage_insights`** *(or `instagram_business_basic` / `instagram_business_manage_insights` if shown)*.
+4. Set up **Unified Login** & get your **Configuration ID** (`META_IG_CONFIG_ID`):
+   - In that same sidebar under **Instagram API**, click **`API setup with Unified login`**.
+   - Under **Register a new redirect URL**, paste and click **Save** *(Meta requires an HTTPS domain with a TLD — `localtest.me` is a public loopback domain that resolves strictly to `127.0.0.1` on your own machine with zero external traffic!)*:
+     ```
+     https://localtest.me:8765/onboard/callback/instagram
+     ```
+   - Click **`Create new configuration` → `Create from template`**.
+   - *(Meta's modal often closes silently after creating!)* In the main left sidebar, click the **briefcase icon (💼) `Facebook Login for Business`** *(often shortened to `Facebook Login for B...`)* → **`Configurations`** (refresh the page with `Cmd+R` / `Ctrl+R` if needed):
+     - Copy the numeric **Configuration ID** for `META_IG_CONFIG_ID`.
+     - Click **`Edit`** on that configuration and **check `instagram_manage_insights`** alongside `instagram_basic` → **Save**. *(Crucial: Meta's default template omits `instagram_manage_insights`, which is required for `views`, `reach`, `saves`, and `shares`!)*
+5. Copy your **App ID** and **App secret**:
+   - In the far-left sidebar near the bottom, click the **gear icon (⚙️) `App settings` → `Basic`**.
+   - Copy **App ID** and **App secret** (click **Show**) into `.env` alongside your Configuration ID:
+     ```env
+     META_APP_ID=your-meta-app-id
+     META_APP_SECRET=your-meta-app-secret
+     META_IG_CONFIG_ID=your-numeric-configuration-id
+     ```
+6. Add & accept your **Instagram Tester** invite(s):
+   - In the far-left sidebar, click **`App roles` → `Roles` → `Add People` → `Instagram Tester`** and enter your Instagram username(s).
+   - Log into each Instagram account on desktop and open **[Instagram Tester Invites](https://www.instagram.com/accounts/manage_access/)** → click the **`Tester Invites`** tab → **`Accept`** *(or in the Instagram mobile app: **Settings → Website permissions → Apps and websites → Tester invites → Accept**)*.
+7. Run onboarding with built-in local HTTPS (`--callback-host localtest.me`):
+   ```bash
+   social-mcp serve --profile default --https --callback-host localtest.me
+   ```
+   - Open **https://localtest.me:8765/onboard** *(click **Advanced → Proceed to localtest.me** once for your local self-signed cert)*.
+   - Click **`Connect Instagram (Meta Unified Login — No FB Page Needed)`**, log in with your Instagram account, select it, approve, confirm it shows **Active**, then press **`Ctrl + C`**.
+
+---
+
+#### Path 2: Facebook Page Only (Standalone) OR Facebook Page + Linked Instagram (1-Click)
+
+Use this if you want **Facebook Page Insights** (and optionally any Instagram Professional account already linked to that Page via **Instagram app → Edit profile → Page**):
+
+1. Open [Meta Developer Apps](https://developers.facebook.com/apps/) → open your **`Local Creator Insights`** app (or create one with **Content management → Manage everything on your Page** checked; also check **Manage messaging & content on Instagram** if linking IG through the Page).
+2. Open **Use cases → Customize** on **`Manage everything on your Page` → Permissions and features** and click **`+ Add`** on:
+   - `pages_show_list` *(usually pre-added)*
+   - `pages_read_engagement`
+   - `read_insights`
+   - *(If connecting a linked Instagram account via Facebook Login, also add `instagram_basic` and `instagram_manage_insights`.)*
+3. In the far-left sidebar, click **`App settings` (⚙️) → `Basic`**:
+   - Add **`localtest.me`** and **`localhost`** to **App Domains**.
+   - Copy **App ID** and **App secret** (click **Show**) into `.env`:
      ```env
      META_APP_ID=your-meta-app-id
      META_APP_SECRET=your-meta-app-secret
      ```
-4. Under **Facebook Login for Business → Settings**, add **Valid OAuth Redirect URI**:
+4. In the left sidebar, click **`Facebook Login for Business` (💼) → `Settings`** → under **Valid OAuth Redirect URIs**, add both and click **Save changes**:
    ```
+   https://localtest.me:8765/onboard/callback/meta
    https://localhost:8765/onboard/callback/meta
    ```
 5. Run onboarding with built-in local HTTPS:
    ```bash
-   social-mcp serve --profile default --host localhost --https
-   ```
-   Open **https://localhost:8765/onboard** (click *Advanced → Proceed* once for the local self-signed cert), click **Connect Facebook Page + Linked Instagram**, select your Page & Instagram account, confirm **both** appear as **Active**, then press **`Ctrl + C`**.
-
----
-
-#### Path 2: Facebook Page Only (Standalone, No Instagram Linked)
-
-Follow the exact same steps as **Path 1**, except you only need `pages_show_list`, `pages_read_engagement`, and `read_insights` (skip `instagram_basic` / `instagram_manage_insights`), and click **Connect Facebook Page (Standalone)** on **https://localhost:8765/onboard**.
-
----
-
-#### Path 3: Instagram Standalone — Meta Unified Login (No Facebook Page Required)
-
-Works for any **Instagram Creator or Business** account **without** linking it to a Facebook Page (via Meta's *Instagram API with Unified login*):
-
-1. Switch your Instagram account to **Creator** or **Business** in the Instagram app (**Settings → Account type and tools**, free).
-2. In your Meta Developer App (with **Manage messaging & content on Instagram** added), open **Use cases → Customize → Instagram API → Permissions and features** and click **`+ Add`** on:
-   - `instagram_basic` *(or `instagram_business_basic`)*
-   - `instagram_manage_insights` *(or `instagram_business_manage_insights`)*
-3. Open **Instagram API → API setup with Unified login** (attach a free Meta Business Portfolio if prompted):
-   - Register your **Redirect URL** *(Meta requires a domain with a TLD — `localtest.me` resolves strictly to `127.0.0.1` on your own machine with zero external traffic!)*:
-     ```
-     https://localtest.me:8765/onboard/callback/instagram
-     ```
-   - Click **Create new configuration → Create from template**, then open **Facebook Login for Business (💼) → Configurations** in the left sidebar:
-     - Copy the numeric **Configuration ID** (`META_IG_CONFIG_ID`).
-     - Click **Edit** on that configuration and make sure **`instagram_manage_insights`** is checked alongside **`instagram_basic`** *(Meta's default template omits `instagram_manage_insights`, which is required for `views`, `reach`, `saves`, and `shares`)* → **Save**.
-4. In the far-left sidebar, click **App settings (⚙️) → Basic** and copy your **App ID** and **App secret** into `.env` alongside your Configuration ID:
-   ```env
-   META_APP_ID=your-meta-app-id
-   META_APP_SECRET=your-meta-app-secret
-   META_IG_CONFIG_ID=your-unified-login-configuration-id
-   ```
-5. Under **App roles → Roles**, add your Instagram account(s) as **Instagram Testers** and accept the invite inside the Instagram app (**Settings → Website permissions → Apps and websites → Tester invites**).
-6. Run onboarding with built-in local HTTPS (`--callback-host localtest.me`):
-   ```bash
    social-mcp serve --profile default --https --callback-host localtest.me
    ```
-   Open **https://localtest.me:8765/onboard** (click *Advanced → Proceed* once for the local self-signed cert), click **Connect Instagram (Meta Unified Login)**, confirm it shows **Active**, then press **`Ctrl + C`**.
+   Open **https://localtest.me:8765/onboard** *(click **Advanced → Proceed** once for the local self-signed cert)*, click **Connect Facebook Page (Standalone)** *(or **Connect Facebook Page + Linked Instagram**)*, select your Page(s), confirm they appear as **Active**, then press **`Ctrl + C`**.
 
 ---
 
 ## 4. Multi-Brand / Multi-Account Silos (`--profile`)
 
-Manage multiple YouTube channels, faceless brands, or client workspaces with **zero cross-account data leakage**. Every `--profile` creates an independent directory with its own SQLite database and its own `0600` Fernet encryption key (`data/profiles/<silo>/vault.db` + `.vault.key`):
+Manage multiple YouTube channels, faceless brands, or client workspaces with **zero cross-account data leakage**. Every `--profile` creates an independent directory with its own SQLite database and its own `0600` Fernet encryption key (`data/profiles/<silo>/vault.db` + `.vault.key`), while sharing the **exact same `.env`**:
 
 ```bash
 # 1. Connect each brand into its own isolated silo (same single .env works for all!)
-social-mcp serve --profile brand-a
-social-mcp serve --profile brand-b --host localhost --https
+#    Tip: Use a Private/Incognito browser window for brand-b so Google/Instagram don't auto-pick brand-a!
+social-mcp serve --profile brand-a --https --callback-host localtest.me
+social-mcp serve --profile brand-b --https --callback-host localtest.me
 
 # 2. Register all silos in Antigravity (safely merges into ~/.gemini/config/mcp_config.json)
 social-mcp mcp-config --profile brand-a --profile brand-b --install-antigravity
 
 # 3. Pin each project workspace strictly to its own silo (writes .agents/rules/social-analytics-silo.md)
-social-mcp init-project-rule --profile brand-a --project-dir /path/to/brand-a-project
-social-mcp init-project-rule --profile brand-b --project-dir /path/to/brand-b-project
+social-mcp init-project-rule --profile brand-a --project-dir "/full/path/to/brand-a-project"
+social-mcp init-project-rule --profile brand-b --project-dir "/full/path/to/brand-b-project"
 
 # 4. Inspect all silos and connected handles anytime
 social-mcp profiles
@@ -332,11 +364,18 @@ social-mcp install-skill
 
 ## 7. Troubleshooting & FAQ
 
-- **Google `Error 403: access_denied` during login**: Add the Gmail address owning that YouTube channel under **Google Auth Platform → Audience → Test users**.
-- **Google `redirect_uri_mismatch`**: Make sure the URI in Google Cloud matches the exact URL shown on `/onboard` (`http://127.0.0.1:8765/onboard/callback/google` when running without `--https`, or `https://localhost:8765/onboard/callback/google` when running with `--host localhost --https`).
-- **Meta says *"HTTPS required"* or *"Can't load URL / App Domains"***: Add `localhost` to Meta **App settings → Basic → App Domains**, set Redirect URI to `https://localhost:8765/onboard/callback/meta`, and run `social-mcp serve --profile <silo> --host localhost --https`.
-- **Meta blocks Business Portfolio creation ("Advertising Access is Restricted")**: Facebook Page Insights works without a Business Portfolio via `API setup with Facebook login`. For standalone Instagram Direct Login (`API setup with Unified login`), create the Meta Developer App under an unrestricted Facebook account and add your Instagram username as an **Instagram Tester**.
+- **Instagram returns `(#10) Application does not have permission for this action` on `/insights` (or `views` / `reach` show `0`)**: Meta's default Unified Login template omits `instagram_manage_insights`. Open [Meta Developer Apps](https://developers.facebook.com/apps/) → **Facebook Login for Business (💼) → Configurations → Edit** your configuration → check **`instagram_manage_insights`** → **Save**, then re-click **Connect Instagram (Meta Unified Login)** once on `/onboard` so Meta issues a fresh token with Insights enabled.
+- **Meta says *"Enter a valid HTTPS URL, for example https://example.com/callback"* when saving `https://localhost:8765/...`**: Meta's Unified Login validator requires a domain with a TLD. Use `https://localtest.me:8765/onboard/callback/instagram` (a loopback domain pointing strictly to `127.0.0.1` on your machine) and start onboarding with `social-mcp serve --profile <silo> --https --callback-host localtest.me`.
+- **Meta says *"Certain terms like 'instagram' are not allowed"* when creating an app**: Meta blocks brand words (`Instagram`, `Insta`, `Facebook`, `FB`, `Face`, `Book`, `Gram`) in app names. Name your app something neutral like `Local Creator Insights`.
+- **Meta says *"API setup with Instagram login is not available for newer apps"***: Use **Path 1 (Meta Unified Login)** above (`META_APP_ID`, `META_APP_SECRET`, and `META_IG_CONFIG_ID`). You do **not** need `INSTAGRAM_APP_ID` or `INSTAGRAM_APP_SECRET`.
+- **Meta modal closes with nothing shown after clicking *"Create from template"***: It saved silently — open **Facebook Login for Business (💼) → Configurations** in the left sidebar (and refresh with `Cmd+R` / `Ctrl+R`) to see your Configuration ID and click **Edit**.
+- **Entered the wrong Business Portfolio email in Meta**: Edit and re-verify it anytime at [Meta Business Portfolio Info](https://business.facebook.com/settings/info).
+- **Meta blocks Business Portfolio creation (*"Advertising Access is Restricted"*)**: Check [Meta Account Quality](https://www.facebook.com/accountquality). Facebook Page Insights works without a Business Portfolio; for Instagram Unified Login, create your Meta Developer App under an unrestricted Facebook account and add your Instagram username(s) as **Instagram Testers**, then accept the invite at [Instagram Tester Invites](https://www.instagram.com/accounts/manage_access/).
 - **Connecting multiple Facebook Pages into separate silos under the same Facebook login (`Error 190`)**: Meta stores Page permissions per *(Facebook User + Meta App)*. When onboarding a second silo on Meta's checkbox screen, **keep ALL your Pages checked** so Meta doesn't revoke permission for your earlier silo — then simply click **Disconnect** next to the unrelated Page(s) on `/onboard` (which only removes them from that silo's local vault without revoking Meta access).
+- **YouTube shows `Will auto-refresh` on `/onboard`**: 100% normal and healthy! Google access tokens expire after 1 hour; our server silently refreshes them using your encrypted refresh token whenever your agent queries YouTube.
+- **Google `Error 403: access_denied` during login**: Add the Gmail address owning that YouTube channel at [Google Auth Platform → Audience](https://console.cloud.google.com/auth/audience) under **Test users**.
+- **Google `redirect_uri_mismatch`**: Make sure the URI registered at [Google Auth Platform → Clients](https://console.cloud.google.com/auth/clients) matches the exact URL printed on `/onboard` (`http://127.0.0.1:8765/onboard/callback/google` when running without `--https`, or `https://localtest.me:8765/onboard/callback/google` when running with `--https --callback-host localtest.me`).
+- **YouTube `get_comments_sample` returns `403 insufficientPermissions`**: Re-click **Connect YouTube** on `/onboard` to grant the updated `youtube.force-ssl` scope (or add an optional `YOUTUBE_API_KEY` in `.env`).
 - **Different Gmail / Facebook / Instagram emails across projects?** Totally fine — one `.env` handles up to 100 Google Test Users and multiple Meta Testers. Each `--profile <silo>` stores its own tokens in its own encrypted vault.
 
 ---

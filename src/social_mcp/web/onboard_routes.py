@@ -197,7 +197,7 @@ def create_onboard_router(settings: Settings, vault: EncryptedVault) -> APIRoute
     </div>
     <p style="font-size:0.82rem;">
       Google Redirect URI: <code>{html.escape(settings.google_redirect_uri)}</code><br/>
-      Instagram Direct Redirect URI: <code>{html.escape(settings.instagram_redirect_uri)}</code><br/>
+      Instagram Redirect URI (Unified Login): <code>{html.escape(settings.instagram_redirect_uri)}</code><br/>
       Facebook Page Redirect URI: <code>{html.escape(settings.meta_redirect_uri)}</code>
     </p>
     <table>
