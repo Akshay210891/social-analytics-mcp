@@ -6,7 +6,14 @@ from typing import Any, Dict, List, Optional
 
 import httpx
 
-from social_mcp.connectors.base import ConnectorError, DateRange, pct_change, safe_rate
+from social_mcp.connectors.base import (
+    ConnectorError,
+    DateRange,
+    pct_change,
+    redact_secrets_in_text,
+    safe_rate,
+    sanitize_upstream_payload,
+)
 from social_mcp.storage.vault import UpstreamAccount
 
 
@@ -19,17 +26,64 @@ class FacebookConnector:
 
     async def _get(self, path: str, access_token: str, params: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
         query = dict(params or {})
-        query["access_token"] = access_token
+        headers = {"Authorization": f"Bearer {access_token}"}
         owns = self._external_client is None
         http = self._external_client or httpx.AsyncClient(timeout=25.0)
         try:
-            resp = await http.get(f"{self.base_url}/{path.lstrip('/')}", params=query)
+            resp = await http.get(f"{self.base_url}/{path.lstrip('/')}", params=query, headers=headers)
             if resp.status_code >= 400:
-                raise ConnectorError(f"Facebook Graph API error ({resp.status_code}) on {path}: {resp.text}")
-            return resp.json()
+                safe_err = redact_secrets_in_text(resp.text)
+                raise ConnectorError(f"Facebook Graph API error ({resp.status_code}) on {path}: {safe_err}")
+            return sanitize_upstream_payload(resp.json())
         finally:
             if owns:
                 await http.aclose()
+
+    async def _fetch_insights_resilient(
+        self,
+        object_id: str,
+        access_token: str,
+        metrics: List[str],
+        period: str,
+        since_unix: int,
+        until_unix: int,
+    ) -> Dict[str, Any]:
+        """
+        Query Facebook Insights metrics in a single batch call first; if Meta rejects the batch
+        with error (#100) because one metric was deprecated for this Page/API version, fall back
+        to querying each metric individually and returning all valid metrics.
+        """
+        try:
+            return await self._get(
+                f"{object_id}/insights",
+                access_token,
+                {
+                    "metric": ",".join(metrics),
+                    "period": period,
+                    "since": since_unix,
+                    "until": until_unix,
+                },
+            )
+        except ConnectorError as exc:
+            if "valid insights metric" not in str(exc) and '"code":100' not in str(exc):
+                raise
+            combined: List[Dict[str, Any]] = []
+            for metric in metrics:
+                try:
+                    single = await self._get(
+                        f"{object_id}/insights",
+                        access_token,
+                        {
+                            "metric": metric,
+                            "period": period,
+                            "since": since_unix,
+                            "until": until_unix,
+                        },
+                    )
+                    combined.extend(single.get("data", []))
+                except ConnectorError:
+                    continue
+            return {"data": combined}
 
     @staticmethod
     def _sum_insight_values(resp: Dict[str, Any]) -> Dict[str, float]:
@@ -53,30 +107,30 @@ class FacebookConnector:
             {"fields": "id,name,username,fan_count,followers_count"},
         )
 
-        metrics = (
-            "page_total_media_view_unique,page_media_view,"
-            "page_post_engagements,page_views_total,page_video_views,page_daily_follows_unique"
-        )
-        curr_raw = await self._get(
-            f"{account.external_id}/insights",
+        metrics = [
+            "page_total_media_view_unique",
+            "page_media_view",
+            "page_post_engagements",
+            "page_views_total",
+            "page_video_views",
+            "page_daily_follows_unique",
+        ]
+        curr_raw = await self._fetch_insights_resilient(
+            account.external_id,
             account.access_token,
-            {
-                "metric": metrics,
-                "period": "day",
-                "since": date_range.since_unix,
-                "until": date_range.until_unix,
-            },
+            metrics=metrics,
+            period="day",
+            since_unix=date_range.since_unix,
+            until_unix=date_range.until_unix,
         )
         prev_range = date_range.previous_period()
-        prev_raw = await self._get(
-            f"{account.external_id}/insights",
+        prev_raw = await self._fetch_insights_resilient(
+            account.external_id,
             account.access_token,
-            {
-                "metric": metrics,
-                "period": "day",
-                "since": prev_range.since_unix,
-                "until": prev_range.until_unix,
-            },
+            metrics=metrics,
+            period="day",
+            since_unix=prev_range.since_unix,
+            until_unix=prev_range.until_unix,
         )
         curr = self._sum_insight_values(curr_raw)
         prev = self._sum_insight_values(prev_raw)
@@ -205,15 +259,18 @@ class FacebookConnector:
         account: UpstreamAccount,
         date_range: DateRange,
     ) -> Dict[str, Any]:
-        resp = await self._get(
-            f"{account.external_id}/insights",
+        resp = await self._fetch_insights_resilient(
+            account.external_id,
             account.access_token,
-            {
-                "metric": "page_total_media_view_unique,page_media_view,page_post_engagements,page_video_views",
-                "period": "day",
-                "since": date_range.since_unix,
-                "until": date_range.until_unix,
-            },
+            metrics=[
+                "page_total_media_view_unique",
+                "page_media_view",
+                "page_post_engagements",
+                "page_video_views",
+            ],
+            period="day",
+            since_unix=date_range.since_unix,
+            until_unix=date_range.until_unix,
         )
         by_date: Dict[str, Dict[str, Any]] = {}
         for metric_obj in resp.get("data", []):

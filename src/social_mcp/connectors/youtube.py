@@ -11,7 +11,9 @@ from social_mcp.connectors.base import (
     DateRange,
     parse_iso8601_duration_seconds,
     pct_change,
+    redact_secrets_in_text,
     safe_rate,
+    sanitize_upstream_payload,
 )
 from social_mcp.storage.vault import UpstreamAccount
 
@@ -42,8 +44,9 @@ class YouTubeConnector:
         try:
             resp = await http.get(url, params=params, headers=headers)
             if resp.status_code >= 400:
-                raise ConnectorError(f"YouTube API error ({resp.status_code}) on {url}: {resp.text}")
-            return resp.json()
+                safe_err = redact_secrets_in_text(resp.text)
+                raise ConnectorError(f"YouTube API error ({resp.status_code}) on {url}: {safe_err}")
+            return sanitize_upstream_payload(resp.json())
         finally:
             if owns:
                 await http.aclose()

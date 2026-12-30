@@ -9,6 +9,7 @@ import ipaddress
 import json
 import os
 import shutil
+import socket
 import sys
 from dataclasses import replace
 from pathlib import Path
@@ -25,6 +26,50 @@ from social_mcp.app import create_app
 from social_mcp.config import load_settings, validate_profile_name
 from social_mcp.mcp.stdio import run_stdio_server
 from social_mcp.storage.vault import EncryptedVault
+
+
+def verify_loopback_callback_host(hostname: str) -> List[str]:
+    """
+    Verify that a custom OAuth --callback-host (e.g. 'localtest.me' or a local /etc/hosts alias)
+    resolves strictly to loopback IP address(es) (127.0.0.0/8 or ::1).
+    Protects against third-party DNS hijacking or misconfigured external redirects.
+    """
+    clean = (hostname or "").strip()
+    if not clean:
+        raise ValueError("Callback host cannot be empty.")
+    if clean in {"127.0.0.1", "localhost", "::1"}:
+        return [clean]
+
+    try:
+        infos = socket.getaddrinfo(clean, None)
+    except socket.gaierror as exc:
+        raise ValueError(
+            f"Refusing callback host '{clean}': DNS resolution failed ({exc}). "
+            "Use '127.0.0.1', 'localhost', or a verified loopback alias (e.g. in /etc/hosts)."
+        ) from exc
+
+    resolved_ips: List[str] = []
+    non_loopback: List[str] = []
+    for info in infos:
+        ip_str = str(info[4][0])
+        if ip_str not in resolved_ips:
+            resolved_ips.append(ip_str)
+            try:
+                addr = ipaddress.ip_address(ip_str)
+            except ValueError:
+                non_loopback.append(ip_str)
+                continue
+            if not addr.is_loopback:
+                non_loopback.append(ip_str)
+
+    if not resolved_ips:
+        raise ValueError(f"Refusing callback host '{clean}': no IP addresses returned.")
+    if non_loopback:
+        raise ValueError(
+            f"Refusing callback host '{clean}': resolves to non-loopback IP(s) {non_loopback}. "
+            "Keep callbacks strictly local (127.0.0.1 / ::1) or pass --allow-non-local explicitly."
+        )
+    return resolved_ips
 
 
 def ensure_local_tls_cert(root_data_dir: Path, extra_dns_names: Optional[List[str]] = None) -> Tuple[Path, Path]:
@@ -343,6 +388,12 @@ def main(argv=None) -> int:
 
         scheme = "https" if args.https else "http"
         public_host = (args.callback_host or host).strip()
+        if args.callback_host and not args.allow_non_local:
+            try:
+                verify_loopback_callback_host(public_host)
+            except ValueError as exc:
+                print(str(exc), file=sys.stderr)
+                return 2
         effective_base_url = f"{scheme}://{public_host}:{port}"
         serve_settings = replace(settings, host=host, port=port, base_url=effective_base_url)
 

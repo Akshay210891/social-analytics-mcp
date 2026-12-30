@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import re
 import statistics
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional, Tuple
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 
 class ConnectorError(RuntimeError):
@@ -166,3 +168,43 @@ def rank_outliers(
         "top_performers": top_items,
         "bottom_performers": bottom_items,
     }
+
+
+_SENSITIVE_QUERY_KEYS = frozenset({"access_token", "client_secret", "key", "refresh_token", "appsecret_proof"})
+_SENSITIVE_TEXT_RE = re.compile(
+    r"((?:access_token|client_secret|refresh_token|appsecret_proof|key)=)([^&\s\"'<>]+)",
+    re.IGNORECASE,
+)
+
+
+def redact_secrets_in_text(text: str) -> str:
+    """Redact sensitive query parameter values (such as access_token or API keys) from strings/errors."""
+    if not text:
+        return text
+    return _SENSITIVE_TEXT_RE.sub(r"\1[REDACTED]", text)
+
+
+def _strip_sensitive_url_params(value: str) -> str:
+    """Remove sensitive query parameters (e.g. Meta's paging.next access_token) from URLs."""
+    if "://" not in value or "?" not in value:
+        return redact_secrets_in_text(value)
+    parts = urlsplit(value)
+    filtered = [(k, v) for k, v in parse_qsl(parts.query, keep_blank_values=True) if k.lower() not in _SENSITIVE_QUERY_KEYS]
+    return urlunsplit((parts.scheme, parts.netloc, parts.path, urlencode(filtered), parts.fragment))
+
+
+def sanitize_upstream_payload(data: Any) -> Any:
+    """
+    Recursively scrub upstream API JSON payloads so raw access tokens (e.g. Meta Graph API
+    `paging.previous` / `paging.next` URLs) are never exposed to AI agents or logs.
+    """
+    if isinstance(data, dict):
+        return {k: sanitize_upstream_payload(v) for k, v in data.items()}
+    if isinstance(data, list):
+        return [sanitize_upstream_payload(v) for v in data]
+    if isinstance(data, str):
+        if "access_token=" in data or "client_secret=" in data or "refresh_token=" in data or "key=" in data:
+            return _strip_sensitive_url_params(data)
+        return data
+    return data
+

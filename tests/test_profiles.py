@@ -148,4 +148,44 @@ def test_local_tls_cert_generation(tmp_path: Path) -> None:
     assert (key_path.stat().st_mode & 0o777) == 0o600
 
 
+def test_verify_loopback_callback_host(monkeypatch: pytest.MonkeyPatch) -> None:
+    import socket
+
+    from social_mcp.cli import verify_loopback_callback_host
+
+    assert verify_loopback_callback_host("127.0.0.1") == ["127.0.0.1"]
+    assert verify_loopback_callback_host("localhost") == ["localhost"]
+    assert verify_loopback_callback_host("::1") == ["::1"]
+
+    # Valid loopback domain (e.g. localtest.me or /etc/hosts alias -> 127.0.0.1)
+    monkeypatch.setattr(
+        socket,
+        "getaddrinfo",
+        lambda host, port: [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("127.0.0.1", 0))],
+    )
+    assert verify_loopback_callback_host("localtest.me") == ["127.0.0.1"]
+
+    # Hijacked or external domain resolving to a public IP must be rejected
+    monkeypatch.setattr(
+        socket,
+        "getaddrinfo",
+        lambda host, port: [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", 0))],
+    )
+    with pytest.raises(ValueError, match="non-loopback"):
+        verify_loopback_callback_host("evil.example.com")
+
+    # CLI refuses to start when --callback-host points to a non-loopback IP
+    rc = cli_main(["serve", "--callback-host", "evil.example.com"])
+    assert rc == 2
+
+    # Unresolvable hostname must also be rejected
+    def _fail_dns(host: str, port: object) -> None:
+        raise socket.gaierror("nodename nor servname provided")
+
+    monkeypatch.setattr(socket, "getaddrinfo", _fail_dns)
+    with pytest.raises(ValueError, match="DNS resolution failed"):
+        verify_loopback_callback_host("nonexistent.invalid")
+
+
+
 

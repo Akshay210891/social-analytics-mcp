@@ -481,5 +481,92 @@ async def test_meta_unified_instagram_login(test_settings: Settings, vault: Encr
     assert ov["channels"][0]["deltas_vs_previous_period_pct"]["reach"] == 20.0
 
 
+@pytest.mark.asyncio
+async def test_facebook_token_redaction_and_metric_fallback(test_settings: Settings, vault: EncryptedVault) -> None:
+    import json
+
+    secret_token = "EAASuperSecretPageToken123456"
+    vault.upsert_upstream_account(
+        platform="facebook",
+        external_id="FB_PAGE_SEC",
+        handle="@secpage",
+        display_name="Sec Page",
+        access_token=secret_token,
+        refresh_token=None,
+        expires_at=int(time.time()) + 86400 * 60,
+        scopes=["pages_show_list", "pages_read_engagement", "read_insights"],
+        metadata={"fan_count": 100, "followers_count": 110},
+    )
+
+    with respx.mock(assert_all_called=True) as mock:
+        # 1. Raw get_data response containing Meta paging URLs with embedded access_token
+        raw_route = mock.get("https://graph.facebook.com/v21.0/FB_PAGE_SEC/insights").mock(
+            return_value=httpx.Response(
+                200,
+                json={
+                    "data": [{"name": "page_media_view", "values": [{"value": 500}]}],
+                    "paging": {
+                        "previous": f"https://graph.facebook.com/v21.0/FB_PAGE_SEC/insights?access_token={secret_token}&metric=page_media_view",
+                        "next": f"https://graph.facebook.com/v21.0/FB_PAGE_SEC/insights?access_token={secret_token}&metric=page_media_view",
+                    },
+                },
+            )
+        )
+
+        async with httpx.AsyncClient() as http:
+            router = AnalyticsRouter(settings=test_settings, vault=vault, http_client=http)
+            raw = await router.get_data(
+                user_id=EncryptedVault.DEFAULT_USER_ID,
+                platform="facebook",
+                metrics=["page_media_view"],
+                date_preset="last_7d",
+            )
+
+        # Verify Authorization Bearer header was used (not URL access_token query param)
+        sent_req = raw_route.calls.last.request
+        assert sent_req.headers.get("Authorization") == f"Bearer {secret_token}"
+        assert "access_token" not in str(sent_req.url)
+
+        # Verify paging URLs were scrubbed so the live token never leaks to the AI agent
+        serialized = json.dumps(raw)
+        assert secret_token not in serialized
+        assert "access_token=" not in serialized
+        assert "metric=page_media_view" in raw["data"]["paging"]["next"]
+
+    # 2. Resilient fallback when Meta rejects one deprecated metric in a batch with (#100)
+    with respx.mock() as mock:
+        mock.get("https://graph.facebook.com/v21.0/FB_PAGE_SEC").mock(
+            return_value=httpx.Response(
+                200,
+                json={"id": "FB_PAGE_SEC", "name": "Sec Page", "fan_count": 100, "followers_count": 110},
+            )
+        )
+
+        def _insights_handler(request: httpx.Request) -> httpx.Response:
+            metric = request.url.params.get("metric", "")
+            if "," in metric:
+                return httpx.Response(
+                    400,
+                    json={"error": {"message": "(#100) The value must be a valid insights metric", "code": 100}},
+                )
+            if metric == "page_video_views":
+                return httpx.Response(
+                    400,
+                    json={"error": {"message": "(#100) The value must be a valid insights metric", "code": 100}},
+                )
+            return httpx.Response(200, json={"data": [{"name": metric, "values": [{"value": 250}]}]})
+
+        mock.get("https://graph.facebook.com/v21.0/FB_PAGE_SEC/insights").mock(side_effect=_insights_handler)
+
+        async with httpx.AsyncClient() as http:
+            router = AnalyticsRouter(settings=test_settings, vault=vault, http_client=http)
+            ov = await router.get_channel_overview(user_id=EncryptedVault.DEFAULT_USER_ID, platform="facebook")
+
+    assert ov["channels"][0]["period_metrics"]["reach"] == 250
+    assert ov["channels"][0]["period_metrics"]["media_views"] == 250
+    assert ov["channels"][0]["period_metrics"]["video_views"] == 0
+
+
+
 
 

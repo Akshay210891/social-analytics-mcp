@@ -6,7 +6,14 @@ from typing import Any, Dict, List, Optional
 
 import httpx
 
-from social_mcp.connectors.base import ConnectorError, DateRange, pct_change, safe_rate
+from social_mcp.connectors.base import (
+    ConnectorError,
+    DateRange,
+    pct_change,
+    redact_secrets_in_text,
+    safe_rate,
+    sanitize_upstream_payload,
+)
 from social_mcp.storage.vault import UpstreamAccount
 
 
@@ -32,15 +39,20 @@ class InstagramConnector:
         account: Optional[UpstreamAccount] = None,
     ) -> Dict[str, Any]:
         query = dict(params or {})
-        query["access_token"] = access_token
         base = self._base_for(account)
+        headers: Dict[str, str] = {}
+        if base == self.instagram_direct_base_url:
+            query["access_token"] = access_token
+        else:
+            headers["Authorization"] = f"Bearer {access_token}"
         owns = self._external_client is None
         http = self._external_client or httpx.AsyncClient(timeout=25.0)
         try:
-            resp = await http.get(f"{base}/{path.lstrip('/')}", params=query)
+            resp = await http.get(f"{base}/{path.lstrip('/')}", params=query, headers=headers)
             if resp.status_code >= 400:
-                raise ConnectorError(f"Instagram Graph API error ({resp.status_code}) on {path}: {resp.text}")
-            return resp.json()
+                safe_err = redact_secrets_in_text(resp.text)
+                raise ConnectorError(f"Instagram Graph API error ({resp.status_code}) on {path}: {safe_err}")
+            return sanitize_upstream_payload(resp.json())
         finally:
             if owns:
                 await http.aclose()
