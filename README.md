@@ -311,14 +311,18 @@ Manage multiple YouTube channels, faceless brands, or client workspaces with **z
 social-mcp serve --profile brand-a --https --callback-host localtest.me
 social-mcp serve --profile brand-b --https --callback-host localtest.me
 
-# 2. Register all silos in Antigravity (safely merges into ~/.gemini/config/mcp_config.json)
-social-mcp mcp-config --profile brand-a --profile brand-b --install-antigravity
+# 2. (Recommended — Zero-Knowledge Isolation) Install each brand as a workspace-local Antigravity plugin!
+#    Writes `.agents/plugins/social-analytics-<profile>/{plugin.json,mcp_config.json}` + `.agents/rules/social-analytics-silo.md`
+#    so each workspace physically ONLY sees its own MCP server (zero cross-brand visibility in tool lists!).
+social-mcp install-project --profile brand-a --project-dir "/full/path/to/brand-a-project"
+social-mcp install-project --profile brand-b --project-dir "/full/path/to/brand-b-project"
 
-# 3. Pin each project workspace strictly to its own silo (writes .agents/rules/social-analytics-silo.md)
+# 2b. (Alternative — Global registration) If you prefer registering all silos in ~/.gemini/config/mcp_config.json:
+social-mcp mcp-config --profile brand-a --profile brand-b --install-antigravity
 social-mcp init-project-rule --profile brand-a --project-dir "/full/path/to/brand-a-project"
 social-mcp init-project-rule --profile brand-b --project-dir "/full/path/to/brand-b-project"
 
-# 4. Inspect all silos and connected handles anytime
+# 3. Inspect all silos and connected handles anytime (CLI-only, never exposed to MCP agents)
 social-mcp profiles
 ```
 

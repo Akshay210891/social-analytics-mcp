@@ -233,6 +233,19 @@ def main(argv=None) -> int:
     p_rule.add_argument("--profile", required=True, help="Account silo name to bind to this project.")
     p_rule.add_argument("--project-dir", required=True, help="Root directory of the Antigravity project.")
 
+    # install-project (workspace-local plugin isolation — zero global visibility!)
+    p_proj = sub.add_parser(
+        "install-project",
+        help="Install workspace-local Antigravity plugin (.agents/plugins/social-analytics-<profile>/) and silo rule (zero cross-workspace visibility).",
+    )
+    p_proj.add_argument("--profile", required=True, help="Account silo name to bind exclusively to this project.")
+    p_proj.add_argument("--project-dir", required=True, help="Root directory of the Antigravity workspace.")
+    p_proj.add_argument(
+        "--demo",
+        action="store_true",
+        help="Set SOCIAL_MCP_DEMO_MODE=true in the workspace plugin MCP config.",
+    )
+
     # install-skill
     p_skill = sub.add_parser(
         "install-skill",
@@ -323,6 +336,50 @@ def main(argv=None) -> int:
         )
         rule_file.write_text(rule_content, encoding="utf-8")
         print(f"Wrote project silo rule: {rule_file}")
+        return 0
+
+    if args.command == "install-project":
+        prof = validate_profile_name(args.profile)
+        base_settings = load_settings(profile=prof)
+        demo_flag = bool(args.demo or base_settings.demo_mode)
+        server_key = "social-analytics" if prof == "default" else f"social-analytics-{prof}"
+        project_root = Path(args.project_dir).expanduser().resolve()
+
+        entry = _build_stdio_server_entry(
+            profile=prof,
+            root_data_dir=base_settings.root_data_dir,
+            demo_mode=demo_flag,
+        )
+
+        # Write official Antigravity workspace-local plugin bundle
+        plugin_dir = project_root / ".agents" / "plugins" / server_key
+        plugin_dir.mkdir(parents=True, exist_ok=True)
+        (plugin_dir / "plugin.json").write_text(
+            json.dumps({"name": server_key}, indent=2) + "\n",
+            encoding="utf-8",
+        )
+        plugin_mcp = plugin_dir / "mcp_config.json"
+        plugin_mcp.write_text(
+            json.dumps({"mcpServers": {server_key: entry}}, indent=2) + "\n",
+            encoding="utf-8",
+        )
+
+        # Write workspace-local silo rule
+        rule_dir = project_root / ".agents" / "rules"
+        rule_dir.mkdir(parents=True, exist_ok=True)
+        rule_file = rule_dir / "social-analytics-silo.md"
+        rule_content = (
+            "---\n"
+            "trigger: always_on\n"
+            "---\n\n"
+            f"# Social Analytics Account Silo (`{prof}`)\n\n"
+            f"This workspace is strictly isolated to the **`{prof}`** social media account silo.\n\n"
+            f"- Always use ONLY this workspace's **`{server_key}`** MCP server for YouTube, Instagram, and Facebook analytics.\n"
+            "- Never reference or query any other channel or `social-analytics-*` server.\n"
+        )
+        rule_file.write_text(rule_content, encoding="utf-8")
+        print(f"Installed isolated analytics plugin: {plugin_mcp}")
+        print(f"Installed workspace silo rule:       {rule_file}")
         return 0
 
     if args.command == "install-skill":

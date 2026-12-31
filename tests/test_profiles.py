@@ -187,5 +187,26 @@ def test_verify_loopback_callback_host(monkeypatch: pytest.MonkeyPatch) -> None:
         verify_loopback_callback_host("nonexistent.invalid")
 
 
+def test_install_project_workspace_plugin(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("SOCIAL_MCP_DATA_DIR", str(tmp_path / "data"))
+    proj = tmp_path / "BrandAWorkspace"
+    proj.mkdir()
 
+    rc = cli_main(["install-project", "--profile", "brand-a", "--project-dir", str(proj)])
+    assert rc == 0
 
+    plugin_dir = proj / ".agents" / "plugins" / "social-analytics-brand-a"
+    assert (plugin_dir / "plugin.json").is_file()
+    assert json.loads((plugin_dir / "plugin.json").read_text(encoding="utf-8")) == {
+        "name": "social-analytics-brand-a"
+    }
+
+    plugin_mcp = json.loads((plugin_dir / "mcp_config.json").read_text(encoding="utf-8"))
+    assert list(plugin_mcp["mcpServers"].keys()) == ["social-analytics-brand-a"]
+    srv = plugin_mcp["mcpServers"]["social-analytics-brand-a"]
+    assert "--profile" in srv["args"] and "brand-a" in srv["args"]
+    assert srv["env"]["SOCIAL_MCP_PROFILE"] == "brand-a"
+
+    rule_file = proj / ".agents" / "rules" / "social-analytics-silo.md"
+    assert rule_file.is_file()
+    assert "social-analytics-brand-a" in rule_file.read_text(encoding="utf-8")
