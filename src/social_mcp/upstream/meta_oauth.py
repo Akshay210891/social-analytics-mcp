@@ -165,19 +165,62 @@ async def discover_meta_accounts(
         fields_fb_only = "id,name,username,fan_count,followers_count,access_token"
         resp = await http.get(
             f"{base}/me/accounts",
-            params={"fields": fields_with_ig, "access_token": user_access_token},
+            params={"fields": fields_with_ig, "limit": "100"},
+            headers={"Authorization": f"Bearer {user_access_token}"},
         )
         if resp.status_code >= 400:
             # Retry with strictly Facebook Page fields when instagram_basic is not granted
             resp = await http.get(
                 f"{base}/me/accounts",
-                params={"fields": fields_fb_only, "access_token": user_access_token},
+                params={"fields": fields_fb_only, "limit": "100"},
+                headers={"Authorization": f"Bearer {user_access_token}"},
             )
         if resp.status_code >= 400:
             raise UpstreamOAuthError(
                 f"Failed to discover Meta Pages/Instagram accounts ({resp.status_code}): {resp.text}"
             )
-        pages = resp.json().get("data", [])
+        pages = list(resp.json().get("data", []))
+        seen_ids = {str(p["id"]) for p in pages if p.get("id")}
+
+        # Meta Graph API quirk: Business-Portfolio / granular-scope Pages can be omitted from /me/accounts
+        # even when granted in OAuth. Inspect /debug_token granular_scopes.target_ids and fetch missing Pages directly.
+        if settings.meta_configured:
+            try:
+                app_token = f"{settings.meta_app_id}|{settings.meta_app_secret}"
+                dbg_resp = await http.get(
+                    f"{base}/debug_token",
+                    params={"input_token": user_access_token},
+                    headers={"Authorization": f"Bearer {app_token}"},
+                )
+                if dbg_resp.status_code < 400:
+                    granular = (dbg_resp.json().get("data") or {}).get("granular_scopes") or []
+                    candidate_ids: List[str] = []
+                    for gs in granular:
+                        if str(gs.get("scope") or "").startswith("pages_"):
+                            for tid in gs.get("target_ids") or []:
+                                tid_s = str(tid).strip()
+                                if tid_s and tid_s not in seen_ids and tid_s not in candidate_ids:
+                                    candidate_ids.append(tid_s)
+                    for pid in candidate_ids:
+                        p_resp = await http.get(
+                            f"{base}/{pid}",
+                            params={"fields": fields_with_ig},
+                            headers={"Authorization": f"Bearer {user_access_token}"},
+                        )
+                        if p_resp.status_code >= 400:
+                            p_resp = await http.get(
+                                f"{base}/{pid}",
+                                params={"fields": fields_fb_only},
+                                headers={"Authorization": f"Bearer {user_access_token}"},
+                            )
+                        if p_resp.status_code < 400:
+                            pdata = p_resp.json()
+                            if pdata.get("id") and pdata.get("access_token"):
+                                pages.append(pdata)
+                                seen_ids.add(str(pdata["id"]))
+            except Exception:
+                pass
+
         discovered: List[Dict[str, Any]] = []
 
         for page in pages:

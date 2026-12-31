@@ -567,6 +567,49 @@ async def test_facebook_token_redaction_and_metric_fallback(test_settings: Setti
     assert ov["channels"][0]["period_metrics"]["video_views"] == 0
 
 
+@pytest.mark.asyncio
+async def test_meta_discovery_granular_scopes_fallback(test_settings: Settings) -> None:
+    with respx.mock(assert_all_called=True) as mock:
+        mock.get("https://graph.facebook.com/v21.0/me/accounts").mock(
+            return_value=httpx.Response(
+                200,
+                json={"data": [{"id": "FB_PAGE_A", "name": "Brand A", "access_token": "tok-a"}]},
+            )
+        )
+        mock.get("https://graph.facebook.com/v21.0/debug_token").mock(
+            return_value=httpx.Response(
+                200,
+                json={
+                    "data": {
+                        "granular_scopes": [
+                            {"scope": "pages_show_list", "target_ids": ["FB_PAGE_A", "FB_PAGE_B"]}
+                        ]
+                    }
+                },
+            )
+        )
+        mock.get("https://graph.facebook.com/v21.0/FB_PAGE_B").mock(
+            return_value=httpx.Response(
+                200,
+                json={
+                    "id": "FB_PAGE_B",
+                    "name": "Brand B",
+                    "username": "brandb",
+                    "fan_count": 42,
+                    "followers_count": 45,
+                    "access_token": "tok-b",
+                },
+            )
+        )
+        async with httpx.AsyncClient() as http:
+            accounts = await discover_meta_accounts(test_settings, "user-tok", None, client=http)
+
+    by_id = {a["external_id"]: a for a in accounts if a["platform"] == "facebook"}
+    assert set(by_id.keys()) == {"FB_PAGE_A", "FB_PAGE_B"}
+    assert by_id["FB_PAGE_B"]["handle"] == "@brandb"
+    assert by_id["FB_PAGE_B"]["access_token"] == "tok-b"
+
+
 
 
 
